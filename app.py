@@ -8,6 +8,30 @@ app = Flask(__name__)
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "db.sqlite")
 PER_PAGE = 5
 DEPARTMENTS = ["HR", "Engineering", "Finance", "Marketing", "Sales", "Support"]
+SEED_SAMPLE_DATA = True  # set to False for an empty database
+
+SAMPLE_EMPLOYEES = [
+    ("Alice Johnson", "alice@example.com", "555-0101", "Engineering", "Backend Developer", 95000),
+    ("Bob Smith", "bob@example.com", "555-0102", "Engineering", "Frontend Developer", 88000),
+    ("Carol White", "carol@example.com", "555-0103", "HR", "HR Manager", 72000),
+    ("David Brown", "david@example.com", "555-0104", "Finance", "Accountant", 65000),
+    ("Eva Green", "eva@example.com", "555-0105", "Marketing", "Content Strategist", 58000),
+    ("Frank Black", "frank@example.com", "555-0106", "Sales", "Sales Executive", 54000),
+    ("Grace Lee", "grace@example.com", "555-0107", "Support", "Support Agent", 38000),
+    ("Henry Adams", "henry@example.com", "555-0108", "Engineering", "DevOps Engineer", 105000),
+    ("Irene Clark", "irene@example.com", "555-0109", "Sales", "Sales Manager", 82000),
+    ("Jack Wilson", "jack@example.com", "555-0110", "Support", "Support Lead", 47000),
+    ("Karen Young", "karen@example.com", "555-0111", "Finance", "Finance Director", 120000),
+    ("Leo Martin", "leo@example.com", "555-0112", "Marketing", "SEO Specialist", 52000),
+]
+
+SALARY_BUCKETS = [
+    ("Under 40k", 0, 40000),
+    ("40k - 60k", 40000, 60000),
+    ("60k - 80k", 60000, 80000),
+    ("80k - 100k", 80000, 100000),
+    ("100k+", 100000, float("inf")),
+]
 
 
 def get_db():
@@ -36,6 +60,14 @@ def init_db():
         )
         """
     )
+    if SEED_SAMPLE_DATA:
+        conn.executemany(
+            """
+            INSERT INTO employees (name, email, phone, department, position, salary)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            SAMPLE_EMPLOYEES,
+        )
     conn.commit()
     conn.close()
 
@@ -122,6 +154,50 @@ def render_index(employee=None):
 @app.route("/")
 def index():
     return render_index()
+
+
+# ---------- DASHBOARD (analytics) ----------
+@app.route("/dashboard")
+def dashboard():
+    conn = get_db()
+
+    stats = conn.execute(
+        """
+        SELECT COUNT(*) AS total,
+               COALESCE(AVG(salary), 0) AS avg_salary,
+               COALESCE(SUM(salary), 0) AS payroll,
+               COALESCE(MAX(salary), 0) AS top_salary
+        FROM employees
+        """
+    ).fetchone()
+
+    dept_rows = conn.execute(
+        """
+        SELECT department, COUNT(*) AS headcount, AVG(salary) AS avg_salary
+        FROM employees
+        GROUP BY department
+        ORDER BY department
+        """
+    ).fetchall()
+
+    salaries = [r["salary"] for r in conn.execute("SELECT salary FROM employees")]
+    conn.close()
+
+    # Count employees in each salary range
+    bucket_labels = [b[0] for b in SALARY_BUCKETS]
+    bucket_counts = [
+        sum(1 for s in salaries if low <= s < high) for _, low, high in SALARY_BUCKETS
+    ]
+
+    return render_template(
+        "dashboard.html",
+        stats=stats,
+        dept_labels=[r["department"] for r in dept_rows],
+        dept_headcount=[r["headcount"] for r in dept_rows],
+        dept_avg_salary=[round(r["avg_salary"], 2) for r in dept_rows],
+        bucket_labels=bucket_labels,
+        bucket_counts=bucket_counts,
+    )
 
 
 # ---------- CREATE ----------
